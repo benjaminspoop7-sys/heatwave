@@ -219,6 +219,8 @@ pub(crate) fn host_parts(this: This) -> Vec<usize> {
         .collect()
 }
 
+pub(crate) use thin::character_jobs;
+
 /// The host list behind a title list, if there is a host GPU.
 pub(crate) fn host_list<'a>(this: This) -> Option<&'a crate::host::HostList> {
     let this = thin::for_external(this);

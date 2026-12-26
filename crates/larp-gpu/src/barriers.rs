@@ -1274,6 +1274,10 @@ pub(crate) enum Wait {
     /// At both ends of a part of a compute list that runs on the graphics queue (`crate::queues::in_line`):
     /// on its own queue a fence stood there.
     InLine,
+    /// Around the character network's dispatches and between its two (`crate::char_graph`).
+    NetworkBefore,
+    NetworkBetween,
+    NetworkAfter,
     /// Before the byte dump's copies (`LARP_DUMP_DRAW_BYTES`).
     #[cfg(feature = "diagnostics")]
     Dump,
@@ -1304,6 +1308,15 @@ impl Wait {
                 access: [ACCESS_UNORDERED_ACCESS, ACCESS_INDIRECT_ARGUMENT],
             },
             Wait::CopyBefore => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
+            Wait::NetworkBefore => Global { sync: [SYNC_ALL, SYNC_COMPUTE_SHADING], access: [ACCESS_COMMON, ACCESS_COMMON] },
+            Wait::NetworkBetween => Global {
+                sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING],
+                access: [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE | ACCESS_UNORDERED_ACCESS],
+            },
+            Wait::NetworkAfter => Global {
+                sync: [SYNC_COMPUTE_SHADING, SYNC_ALL_SHADING],
+                access: [ACCESS_UNORDERED_ACCESS, ACCESS_SHADER_RESOURCE | ACCESS_UNORDERED_ACCESS],
+            },
             Wait::InLine => Global { sync: [SYNC_ALL, SYNC_ALL], access: [ACCESS_COMMON, ACCESS_COMMON] },
             Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
             Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_SOURCE | ACCESS_COPY_DEST, ACCESS_COMMON] },
@@ -1321,6 +1334,7 @@ impl Wait {
             Wait::CopyBetween => "between the copies through a list buffer",
             Wait::CopyAfter => "after a copy on the card",
             Wait::InLine => "around a compute part on the graphics queue",
+            Wait::NetworkBefore | Wait::NetworkBetween | Wait::NetworkAfter => "around the character network",
             Wait::Dump => "before the dump's copies of the draw above",
         }
     }
@@ -1333,6 +1347,7 @@ impl Wait {
             Wait::CopyBefore => stats::SITE_COPY_BEFORE,
             Wait::CopyBetween => stats::SITE_COPY_BETWEEN,
             Wait::CopyAfter | Wait::InLine => stats::SITE_COPY_AFTER,
+            Wait::NetworkBefore | Wait::NetworkBetween | Wait::NetworkAfter => stats::SITE_COPY_BETWEEN,
             Wait::Dump => stats::SITE_DUMP,
         }
     }

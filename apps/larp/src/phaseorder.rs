@@ -183,6 +183,8 @@ extern "system" fn run_job(job: usize, context: usize, compute: usize) -> usize 
         let phase = (job as *const usize).read();
         (phase != 0).then(|| key(phase, base))
     };
+    // SAFETY: as above. (After the phase's name was taken from its function.)
+    unsafe { crate::char_graph::claim(job) };
     // SAFETY: the function the call named, with its arguments.
     let run: extern "system" fn(usize, usize, usize) -> usize = unsafe { std::mem::transmute(base + q.run) };
     let ahead = MINE_AHEAD.take();

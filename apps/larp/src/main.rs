@@ -17,6 +17,7 @@ mod mips;
 mod mods;
 #[cfg(windows)]
 mod nvprofile;
+mod char_graph;
 mod phaseorder;
 mod pieces;
 mod population;

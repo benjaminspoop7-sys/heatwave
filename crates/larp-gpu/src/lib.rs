@@ -51,6 +51,7 @@ mod clockkeeper;
 mod overlapprobe;
 mod drivername;
 pub mod cardmem;
+pub mod char_graph;
 mod hostmem;
 mod depthslots;
 mod spreadlock;

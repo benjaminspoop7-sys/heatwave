@@ -240,6 +240,7 @@ pub fn run(
     // Before any hook: it aims the title's instructions at moved arrays, and a detour's copy of some would not follow.
     crate::subrender::recording_threads(&hash, image.base());
     crate::phaseorder::install(&hash, image.base());
+    crate::char_graph::install(&hash, image.base());
     // The shadow maps made smaller by drawing (LARP_SHADOW_BY_DRAWING), before the title runs.
     // SAFETY: the mapped title image of this hash; no title thread runs yet.
     unsafe { crate::shadow_drawing::install(&hash, image.base()) }.map_err(anyhow::Error::msg)?;

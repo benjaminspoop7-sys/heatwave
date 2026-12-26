@@ -2114,6 +2114,44 @@ const ROOT_VIEW: u64 = after(18);
 /// The kept draws are made and the title's state set before a call made outside the stream
 /// ([`for_external`]).
 const FLUSH: u64 = after(22);
+/// The character network's jobs (`crate::char_graph`).
+const NETWORK: u64 = after(23);
+
+/// Records the character network's jobs into the graphics list `this` where it stands among its calls. False for
+/// a list of another queue, or one that is not open: nothing was recorded.
+///
+/// # Safety
+/// `this` is null or an open title list this thread records into.
+pub(crate) unsafe fn character_jobs(this: This, jobs: &[crate::char_graph::Job]) -> bool {
+    // SAFETY: by contract, one of our lists.
+    if this.is_null() || unsafe { (*this.cast::<List>()).kind } != 0 {
+        return false;
+    }
+    if !is_front(this) {
+        // SAFETY: as above.
+        if unsafe { (*this.cast::<List>()).host.is_none() } {
+            return false;
+        }
+        make_network(this, jobs);
+        return true;
+    }
+    let front = front(this);
+    if front.closed || front.recording.is_none() {
+        return false;
+    }
+    let mut words = Vec::with_capacity(1 + jobs.len() * crate::char_graph::WORDS);
+    words.push(jobs.len() as u64);
+    jobs.iter().for_each(|job| words.extend(crate::char_graph::words(job)));
+    front.put(NETWORK, &words);
+    true
+}
+
+fn make_network(list: This, jobs: &[crate::char_graph::Job]) {
+    super::with_state(list, |host, state| {
+        crate::char_graph::dispatch(host, jobs);
+        state.after_foreign(host);
+    });
+}
 
 /// What a call is to the draws around it ([`super::gather`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2796,6 +2834,10 @@ fn make(list: This, op: u64, w: &[u64], closed: &mut bool) {
             CLOSE => {
                 super::close(list);
                 *closed = true;
+            }
+            NETWORK => {
+                let jobs: Vec<_> = w[1..].chunks_exact(crate::char_graph::WORDS).take(n).map(crate::char_graph::job_of).collect();
+                make_network(list, &jobs);
             }
             BARRIER => {
                 super::barrier(list, n as u32, at_or(w, 1));

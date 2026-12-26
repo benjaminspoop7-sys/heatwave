@@ -64,7 +64,7 @@
 //! `k` levels starts at entry `E - k`. Branch labels are the title's addresses.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use larp_game::hooks::Function;
@@ -612,6 +612,106 @@ fn set_levels(handle: u64, first: u32) {
 /// drops, then its loads, then the count and the job moved to the reading
 /// list, stamped with the reader's issued sequence.
 extern "system" fn residency_update(job: u64) -> u64 {
+    let t = at();
+    let began = std::time::Instant::now();
+    // SAFETY: the title's job, under its lock.
+    unsafe { PUT_OFF.back(job as usize) };
+    let issued = update_residency(job);
+    let took = began.elapsed().as_micros().min(u128::from(u32::MAX)) as u32;
+    // SAFETY: the title's globals and its pending list, under the same lock.
+    unsafe {
+        let frame = get::<u32>(t.g(t.m.globals.render_frame));
+        if FRAME_TIME.spent(frame, took, frame_most_us()) {
+            PUT_OFF.put_off(get::<usize>(t.g(t.m.globals.jobs_pending)), frame);
+        }
+    }
+    issued
+}
+
+/// What the jobs of one frame may take together before the next is left to the frame after, in microseconds
+/// (`LARP_MIPS_FRAME_BUDGET_US`, 0: no limit). A burst of finished loads otherwise lands on one frame. The first
+/// job of a frame always runs. (After larp-more-better 0.9.0.)
+fn frame_most_us() -> u32 {
+    static MOST: OnceLock<u32> = OnceLock::new();
+    *MOST.get_or_init(|| most_us(std::env::var("LARP_MIPS_FRAME_BUDGET_US").ok().as_deref()))
+}
+
+fn most_us(asked: Option<&str>) -> u32 {
+    asked.and_then(|v| v.trim().parse().ok()).unwrap_or(3_000)
+}
+
+/// The time the jobs of the frame took so far. (Written under the title's lock alone.)
+struct FrameTime {
+    frame: AtomicU32,
+    us: AtomicU32,
+}
+
+static FRAME_TIME: FrameTime = FrameTime { frame: AtomicU32::new(0), us: AtomicU32::new(0) };
+
+impl FrameTime {
+    /// A job of frame `frame` took `us`; whether the frame has had its `most`.
+    fn spent(&self, frame: u32, us: u32, most: u32) -> bool {
+        let before = if self.frame.swap(frame, Ordering::Relaxed) == frame { self.us.load(Ordering::Relaxed) } else { 0 };
+        let all = before.saturating_add(us);
+        self.us.store(all, Ordering::Relaxed);
+        // (Frame 0: nothing is shown yet.)
+        most != 0 && frame != 0 && all >= most
+    }
+}
+
+/// The one pending job left to the next frame: its address, and its own frame number (+0x88).
+///
+/// The title's tick runs the pending jobs in order and stops at the first whose number is not reached; its flush
+/// asks for none. Once a job has run the number means something else as well (0: the job gives nothing back), so
+/// the job's own is put back before it runs ([`PutOff::back`]).
+struct PutOff {
+    job: AtomicUsize,
+    own: AtomicU32,
+    count: AtomicU32,
+}
+
+static PUT_OFF: PutOff = PutOff { job: AtomicUsize::new(0), own: AtomicU32::new(0), count: AtomicU32::new(0) };
+
+const JOB_FRAME: usize = 0x88;
+
+impl PutOff {
+    /// # Safety
+    /// `job` is 0 or the title's first pending job, under its lock.
+    unsafe fn put_off(&self, job: usize, frame: u32) {
+        if job == 0 || self.job.load(Ordering::Relaxed) != 0 {
+            return;
+        }
+        let Some(next) = frame.checked_add(1) else { return };
+        // SAFETY: by contract.
+        let own = unsafe { get::<u32>(job + JOB_FRAME) };
+        if own > frame {
+            return;
+        }
+        self.own.store(own, Ordering::Relaxed);
+        self.job.store(job, Ordering::Relaxed);
+        // SAFETY: by contract.
+        unsafe { put::<u32>(job + JOB_FRAME, next) };
+        let n = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() {
+            tracing::info!(
+                so_far = n,
+                "texture levels: a frame's jobs had their time, the rest came a frame later (LARP_MIPS_FRAME_BUDGET_US)"
+            );
+        }
+    }
+
+    /// # Safety
+    /// `job` is the job the title runs now, under its lock.
+    unsafe fn back(&self, job: usize) {
+        if job != 0 && self.job.load(Ordering::Relaxed) == job {
+            // SAFETY: by contract.
+            unsafe { put::<u32>(job + JOB_FRAME, self.own.load(Ordering::Relaxed)) };
+            self.job.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+fn update_residency(job: u64) -> u64 {
     let t = at();
     let job = job as usize;
     let mut counter: i32 = 0;
@@ -2755,5 +2855,42 @@ mod row_tests {
         let recovered = rows_memory(handle, 32);
         layer::field_names(handle, false);
         assert_eq!(&*recovered, bytes.as_slice());
+    }
+}
+
+#[cfg(test)]
+mod frame_limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_frames_level_jobs_have_a_limit_and_the_first_always_runs() {
+        assert_eq!([None, Some(""), Some(" 4500 "), Some("0")].map(most_us), [3_000, 3_000, 4_500, 0]);
+        let t = FrameTime { frame: AtomicU32::new(0), us: AtomicU32::new(0) };
+        assert!(!t.spent(0, 9_000, 3_000), "nothing is shown yet");
+        assert!(!t.spent(7, 1_200, 3_000));
+        assert!(!t.spent(7, 1_799, 3_000));
+        assert!(t.spent(7, 1, 3_000));
+        assert!(!t.spent(8, 2_000, 3_000), "a new frame");
+        assert!(!t.spent(8, 9_000, 0), "no limit");
+    }
+
+    #[test]
+    fn a_job_put_off_has_its_own_number_again_when_it_runs() {
+        for (own, moved) in [(0u32, true), (42, true), (44, false)] {
+            let p = PutOff { job: AtomicUsize::new(0), own: AtomicU32::new(0), count: AtomicU32::new(0) };
+            let mut job = [0u32; 0x90 / 4];
+            job[JOB_FRAME / 4] = own;
+            let at = job.as_mut_ptr() as usize;
+            // SAFETY: the array above, by its own pointer.
+            let number = || unsafe { get::<u32>(at + JOB_FRAME) };
+            let held = if moved { 43 } else { own };
+            unsafe { p.put_off(at, 42) };
+            assert_eq!(number(), held);
+            // (Another job that runs in between leaves it.)
+            unsafe { p.back(at + 0x100) };
+            assert_eq!(number(), held);
+            unsafe { p.back(at) };
+            assert_eq!((number(), p.job.load(Ordering::Relaxed)), (own, 0));
+        }
     }
 }

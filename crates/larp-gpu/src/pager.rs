@@ -391,8 +391,8 @@ fn refresh_pause_budget(t: &Locked, paused: bool) {
     let current = t.budget();
     // (While paused the room's part stands: the menu's loan is on top of it.)
     let base = base + if paused { ROOM_LOAN.load(Relaxed) } else { room_loan(native - base, slack, t.used()) };
-    let lent = if paused { pause_loan(current.saturating_sub(base), card_room(), pause_loan_bytes()) } else { 0 };
-    let next = held(next_pause_budget(current, base, native, lent, paused), current, t.used());
+    let lent = if paused { pause_loan(current.saturating_sub(base), card_room(), windows_room(), pause_loan_bytes()) } else { 0 };
+    let next = held(next_pause_budget(current, base, native, lent, paused), current, t.used(), windows_free());
     if current != next {
         t.set_budget(next);
     }
@@ -539,6 +539,21 @@ fn room_to_come(most: u64) -> bool {
         && crate::cardmem::figures().is_some_and(|f| f.budget != 0 && crate::cardmem::streaming_use(f) + ROOM_FREE < f.target())
 }
 
+/// What stays free under Windows' budget while the pool refuses loads, and what a look leaves of that ([`pool_target`]).
+const PINCHED_FREE: u64 = 256 << 20;
+const PINCHED_SPARE: u64 = 32 << 20;
+
+/// What the pool may fill the card to, and how far under it the pool is no longer given more.
+///
+/// While loads are refused that is closer to Windows' budget than the layer's target. In a ten minute drive on an
+/// 8 GB card ray tracing and the title's textures grew by 400 MB, the pool was cut from 3769 to 3234 MB for them,
+/// and it stood full with 360 MB of the budget free: 4.4 long frames in five seconds with loads refused, 0.3
+/// without, at the same draws (2026-12-26).
+fn pool_target(budget: u64, target: u64, refused: bool) -> (u64, u64) {
+    let closer = budget.saturating_sub(PINCHED_FREE);
+    if refused && closer > target { (closer, PINCHED_SPARE) } else { (target, ROOM_FREE) }
+}
+
 fn room_loan_on() -> bool {
     static ON: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("LARP_STREAM_ROOM").as_deref().map(str::trim) != Ok("0"));
@@ -566,9 +581,10 @@ fn room_loan(most: u64, slack: u64, held_now: u64) -> u64 {
     };
     let asked = ASKED.load(Relaxed);
     let promised = (asked + loan).saturating_sub(held_now);
-    let used = with_promised(crate::cardmem::streaming_use(f), promised, f.target());
-    let next = next_room_loan(asked, loan, most, used, f.target(), slack);
-    let next = held(asked + next, asked + loan, held_now) - asked;
+    let (target, spare) = pool_target(f.budget, f.target(), pinched(now));
+    let used = with_promised(crate::cardmem::streaming_use(f), promised, target);
+    let next = next_room_loan(asked, loan, most, used, target + ROOM_FREE - spare, slack);
+    let next = held(asked + next, asked + loan, held_now, windows_free()) - asked;
     if next == loan {
         return loan;
     }
@@ -606,8 +622,23 @@ const HOLD: u64 = 64 << 20;
 /// memory go. Every load is refused while the pool is over its budget: cut by 1,100 MB in two seconds
 /// after a night's sleep in the game, 850 of them more than the title had let go, it refused 22,000 loads
 /// a frame for half a minute, and the road he stood on kept its coarsest textures (2026-12-26).
-fn held(next: u64, current: u64, used: u64) -> u64 {
-    next.max(current.min(used.saturating_sub(HOLD)))
+///
+/// `free`, what the card has under Windows' budget: a budget under what the pool holds refuses every load, so it is
+/// cut that far only where the card is really full. With more free the pool keeps what it holds, and room for the
+/// next loads besides.
+fn held(next: u64, current: u64, used: u64, free: Option<i64>) -> u64 {
+    let least = match free {
+        Some(free) if free > PINCHED_FREE as i64 => used.saturating_add(HOLD),
+        Some(free) if free > MENU_MARGIN => used,
+        _ => used.saturating_sub(HOLD),
+    };
+    next.max(current.min(least))
+}
+
+/// What the card has free under Windows' own budget; none where the system does not say.
+fn windows_free() -> Option<i64> {
+    let f = crate::cardmem::figures().filter(|f| f.budget != 0)?;
+    Some(f.budget as i64 - crate::cardmem::streaming_use(f) as i64)
 }
 
 /// What the card has free under the layer's target, below 0 past it; none where the system does not say.
@@ -616,10 +647,25 @@ fn card_room() -> Option<i64> {
     Some(f.target() as i64 - crate::cardmem::streaming_use(f) as i64)
 }
 
+/// [`windows_free`] less [`MENU_MARGIN`].
+fn windows_room() -> Option<i64> {
+    windows_free().map(|free| free - MENU_MARGIN)
+}
+
+/// What stays free under Windows' budget while a menu is up.
+const MENU_MARGIN: i64 = 128 << 20;
+/// What a menu is lent past the layer's target.
+const MENU_PAST_TARGET: u64 = 256 << 20;
+
 /// What a pause lends: at most `most`, of which the title has `lent` already, and no more than the card has
 /// `room` for. Lent whatever the card held, it stood 430 MB past the target as the pause ended.
-fn pause_loan(lent: u64, room: Option<i64>, most: u64) -> u64 {
-    room.map_or(most, |room| most.min(lent.saturating_add_signed(room)))
+///
+/// The map's own data comes through the pool: with the pool full and nothing free under the target the map
+/// stayed a blank page for 2.7 s, and came up the moment the pool was given something, with 440 MB free under
+/// Windows' budget all the while (2026-12-26). So up to [`MENU_PAST_TARGET`] is lent out of that, `windows`.
+fn pause_loan(lent: u64, room: Option<i64>, windows: Option<i64>, most: u64) -> u64 {
+    let within = |room: Option<i64>, most: u64| room.map_or(most, |room| most.min(lent.saturating_add_signed(room)));
+    within(room, most).max(within(windows, most.min(MENU_PAST_TARGET)))
 }
 
 fn next_pause_budget(current: u64, base: u64, native: u64, loan: u64, paused: bool) -> u64 {
@@ -2090,19 +2136,76 @@ mod tests {
     fn a_budget_is_cut_as_the_title_lets_go_and_a_pause_lends_what_the_card_has() {
         const MIB: u64 = 1 << 20;
         // The night of 2026-12-26: 3665 MB asked for, 3847 held.
-        assert_eq!(held(3601 * MIB, 3665 * MIB, 3847 * MIB), 3665 * MIB);
-        assert_eq!(held(3601 * MIB, 3665 * MIB, 3700 * MIB), 3636 * MIB);
-        assert_eq!(held(3601 * MIB, 3665 * MIB, 3500 * MIB), 3601 * MIB);
+        let full = Some(100 << 20);
+        assert_eq!(held(3601 * MIB, 3665 * MIB, 3847 * MIB, full), 3665 * MIB);
+        assert_eq!(held(3601 * MIB, 3665 * MIB, 3700 * MIB, full), 3636 * MIB);
+        assert_eq!(held(3601 * MIB, 3665 * MIB, 3500 * MIB, full), 3601 * MIB);
+        assert_eq!(held(3601 * MIB, 3665 * MIB, 3620 * MIB, None), 3601 * MIB);
+        // With room on the card never under what is held, and with more a little above it.
+        assert_eq!(held(3400 * MIB, 3665 * MIB, 3539 * MIB, Some(200 << 20)), 3539 * MIB);
+        assert_eq!(held(3400 * MIB, 3665 * MIB, 3539 * MIB, Some(400 << 20)), 3603 * MIB);
         // A budget that rises is not held.
-        assert_eq!(held(3700 * MIB, 3665 * MIB, 4000 * MIB), 3700 * MIB);
+        assert_eq!(held(3700 * MIB, 3665 * MIB, 4000 * MIB, full), 3700 * MIB);
         let most = 384 * MIB;
-        assert_eq!(pause_loan(0, None, most), most);
-        assert_eq!(pause_loan(0, Some(1000 << 20), most), most);
-        assert_eq!(pause_loan(0, Some(100 << 20), most), 100 * MIB);
-        assert_eq!(pause_loan(0, Some(-50 << 20), most), 0);
+        assert_eq!(pause_loan(0, None, None, most), most);
+        assert_eq!(pause_loan(0, Some(1000 << 20), Some(1200 << 20), most), most);
+        assert_eq!(pause_loan(0, Some(100 << 20), Some(0), most), 100 * MIB);
+        assert_eq!(pause_loan(0, Some(-50 << 20), Some(-1), most), 0);
+        // The slow map of 2026-12-26: nothing under the target, 440 MB under Windows' budget.
+        assert_eq!(pause_loan(0, Some(-13 << 20), Some(312 << 20), most), MENU_PAST_TARGET);
+        assert_eq!(pause_loan(0, Some(-13 << 20), Some(90 << 20), most), 90 * MIB);
         // What it lent already counts: filled, the room is gone and the loan stands.
-        assert_eq!(pause_loan(100 * MIB, Some(0), most), 100 * MIB);
-        assert_eq!(pause_loan(100 * MIB, Some(-30 << 20), most), 70 * MIB);
+        assert_eq!(pause_loan(100 * MIB, Some(0), Some(0), most), 100 * MIB);
+        assert_eq!(pause_loan(100 * MIB, Some(-30 << 20), Some(-30 << 20), most), 70 * MIB);
+    }
+
+    #[test]
+    fn a_pool_that_refuses_loads_fills_the_card_closer_to_windows_budget() {
+        const MIB: u64 = 1 << 20;
+        let (budget, target) = (7205 * MIB, 6755 * MIB);
+        assert_eq!(pool_target(budget, target, false), (target, ROOM_FREE));
+        assert_eq!(pool_target(budget, target, true), (6949 * MIB, PINCHED_SPARE));
+        // A small budget, whose target is the closer one already.
+        assert_eq!(pool_target(4000 * MIB, 3750 * MIB, true), (3750 * MIB, ROOM_FREE));
+        // His drive: 6845 MB used, the pool full. Held before, given more now, until 288 MB are free.
+        let look = |used: u64, refused| {
+            let (to, spare) = pool_target(budget, target, refused);
+            next_room_loan(3000 * MIB, 324 * MIB, 3236 * MIB, used, to + ROOM_FREE - spare, 0) / MIB
+        };
+        assert_eq!(look(6845 * MIB, false), 324);
+        assert!(look(6845 * MIB, true) > 350, "{}", look(6845 * MIB, true));
+        assert_eq!(look(6930 * MIB, true), 324);
+    }
+
+    /// "It shouldn't start refusing with available VRAM" (2026-12-26): his drive's figures, looked at four times a
+    /// second, the title asking for `wants` MB in its pool while the rest of the card grows by `beside`.
+    #[test]
+    fn a_pool_does_not_stay_full_while_the_card_has_room() {
+        const MIB: u64 = 1 << 20;
+        let (budget, target) = (7205 * MIB, 6755 * MIB);
+        let (asked, native) = (3000 * MIB, 6236 * MIB);
+        for wants in [3300u64, 3500, 3700, 4200] {
+            let (mut loan, mut pool, mut refusing) = (769 * MIB, 3300 * MIB, 0u32);
+            for look in 0..2_400u64 {
+                // Ten minutes: ray tracing and the title's textures take 400 MB more.
+                let beside = 3270 * MIB + look * 400 * MIB / 2_400;
+                let limit = asked + loan;
+                let refused = wants * MIB > limit;
+                pool = if refused { pool.max(limit.min(pool + 96 * MIB)) } else { wants * MIB };
+                let used = beside + pool;
+                let free = budget as i64 - used as i64;
+                // A few looks to follow what grew; then full means full.
+                refusing = if refused && free > (PINCHED_FREE + PINCHED_SPARE + 32 * MIB) as i64 { refusing + 1 } else { 0 };
+                assert!(refusing <= 4, "wants {wants}: look {look} refuses with {} MB free, limit {}", free / MIB as i64, limit / MIB);
+                let (to, spare) = pool_target(budget, target, refused);
+                let counted = with_promised(used, limit.saturating_sub(pool), to);
+                let next = next_room_loan(asked, loan, native - asked, counted, to + ROOM_FREE - spare, limit.saturating_sub(pool));
+                loan = held(asked + next, asked + loan, pool, Some(free)) - asked;
+                assert!(free < PINCHED_FREE as i64 / 2 || asked + loan + HOLD >= pool, "cut under what it holds");
+                // And the card is not run full for it.
+                assert!(wants > 3500 || free > 0, "wants {wants}: look {look}, {} MB free", free / MIB as i64);
+            }
+        }
     }
 
     #[test]

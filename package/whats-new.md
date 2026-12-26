@@ -1,5 +1,10 @@
 **What's new**
 
+- **The map opens at once** on cards whose memory is full. It could stay a blank page for up to three seconds
+- **Fewer stutters after a while of playing:** on 8 GB cards new textures and objects were turned away with memory still free. The game now uses that memory, and makes room more gently
+- **Smoother streaming:** the work for newly loaded textures is spread over several frames
+- **Lighter character animation:** one step that took 184 small jobs on the graphics card a character now takes two, with exactly the same result
+- **Sun shadows cost less:** one very large part of them no longer makes the whole screen take the slow way
 - **Faster and steadier, above all with the PS5 Pro profile:** many savings on the card and the processor, less waiting between the two, and shorter shader code
 - **Uses less video memory:** smaller shadow maps in memory, tighter packing, and on cards under 10 GB a streaming budget that follows the free memory. This matters most on 8 GB
 - **Fewer hitches** in fights and fast drives

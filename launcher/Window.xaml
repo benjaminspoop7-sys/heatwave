@@ -124,6 +124,23 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
+    <!-- A small switch with a name and what it is at; Tag "on" moves its knob. -->
+    <Style x:Key="Flip" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+          <Border x:Name="b" Width="38" Height="20" CornerRadius="10" Background="#B0191919" BorderBrush="#59E2F9C9" BorderThickness="1" VerticalAlignment="Center">
+            <Ellipse x:Name="k" Width="12" Height="12" Fill="#C4C4C4" HorizontalAlignment="Left" Margin="3,0"/></Border>
+          <ContentPresenter VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="Tag" Value="on"><Setter TargetName="b" Property="Background" Value="#0F65F2"/><Setter TargetName="b" Property="BorderBrush" Value="#0F65F2"/><Setter TargetName="k" Property="Fill" Value="#FFFFFF"/><Setter TargetName="k" Property="HorizontalAlignment" Value="Right"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#E2F9C9"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
     <Style x:Key="Link" TargetType="Button">
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Soft}"/>
       <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Margin" Value="0,12,0,0"/>
@@ -217,9 +234,30 @@
                 <TextBlock x:Name="Says" FontSize="17" FontWeight="SemiBold"/>
               </StackPanel>
             </DockPanel>
+            <Button x:Name="Memory" Style="{StaticResource Flip}" Margin="2,18,0,0" AutomationProperties.Name="More video memory">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="More video memory" FontFamily="Bahnschrift, Segoe UI" FontSize="15" Foreground="#FFFFFF"/>
+                <TextBlock x:Name="MemorySays" FontSize="14" Foreground="#C4C4C4" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
             <TextBlock x:Name="More" FontSize="14" Foreground="#C4C4C4" Margin="0,12,0,0" TextTrimming="CharacterEllipsis"/>
             <Grid Height="3" Margin="0,8,0,0" Background="#1FFFFFFF"><Rectangle x:Name="Part" HorizontalAlignment="Left" Width="0" Fill="{StaticResource Blue}"/></Grid>
           </StackPanel>
+        </Grid>
+
+        <!-- One question, before a change outside this program. -->
+        <Grid x:Name="Ask" Visibility="Collapsed" Background="#B3101010">
+          <Border Width="540" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="2" Background="#212121" BorderBrush="#0F65F2" BorderThickness="0,0,0,2" Padding="28,24">
+            <StackPanel>
+              <TextBlock x:Name="AskHead" FontFamily="Bahnschrift, Segoe UI" FontSize="22" FontWeight="Bold"/>
+              <TextBlock x:Name="AskText" Margin="0,10,0,0" TextWrapping="Wrap" LineHeight="20"/>
+              <TextBlock x:Name="AskNote" Margin="0,14,0,0" TextWrapping="Wrap" LineHeight="22" Foreground="#C4C4C4"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                <Button x:Name="AskNo" Style="{StaticResource Btn}" MinWidth="110" Content="Cancel"/>
+                <Button x:Name="AskYes" Style="{StaticResource Btn}" MinWidth="110" Margin="10,0,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
         </Grid>
 
         <ScrollViewer x:Name="Sheet" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="0,32,0,0" Padding="32,0,0,0">

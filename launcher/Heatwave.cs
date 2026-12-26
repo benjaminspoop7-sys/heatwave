@@ -43,6 +43,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--video-memory") return Reserve.Run(args[1]);
         var picture = After(args, "--picture");
         var home = After(args, "--home") ?? Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         bool first;
@@ -134,6 +135,10 @@ sealed partial class Launcher
             n.Checked += delegate { Show(page); Appear(); };
         }
         Find<Button>("Warm").Click += delegate { Start(true); };
+        Find<Button>("Memory").Click += delegate { AskMemory(); };
+        Find<Button>("AskNo").Click += delegate { Asked(); };
+        Find<Button>("AskYes").Click += delegate { Try(SwitchMemory); };
+        Window.PreviewKeyDown += (from, e) => { if (e.Key == Key.Escape && Find<Grid>("Ask").Visibility == Visibility.Visible) { Asked(); e.Handled = true; } };
         fade.Tick += delegate { fade.Stop(); if (!copying) Find<Border>("Toast").Visibility = Visibility.Collapsed; };
         MouseButtonEventHandler drag = delegate(object s, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) Window.DragMove(); };
         Find<Border>("Rail").MouseLeftButtonDown += drag;
@@ -308,6 +313,7 @@ sealed partial class Launcher
     void Show(string name)
     {
         tab = name;
+        Asked();
         bool still = !running && !copying;
         Find<Grid>("Home").Visibility = tab == "Home" ? Visibility.Visible : Visibility.Collapsed;
         Find<ScrollViewer>("Sheet").Visibility = tab == "Home" ? Visibility.Collapsed : Visibility.Visible;
@@ -321,6 +327,7 @@ sealed partial class Launcher
         hints.Clear();
         boxes.Children.Clear();
         Facts();
+        Memory();
         if (tab == "Home") return;
         Find<TextBlock>("SheetHead").Text = tab;
         Find<TextBlock>("SheetNote").Text = running ? "These can be changed when the game is closed." : tab == "File locations" ? "" : tab == "Console" ? "What the last start from here ran with." : "Used from the next start on.";
@@ -931,6 +938,7 @@ sealed partial class Launcher
     public void Picture(string file, string name)
     {
         Go(name);
+        if (name == "Ask") AskMemory();
         Find<Grid>("Home").BeginAnimation(UIElement.OpacityProperty, null);
         Find<ScrollViewer>("Sheet").BeginAnimation(UIElement.OpacityProperty, null);
         Idle();

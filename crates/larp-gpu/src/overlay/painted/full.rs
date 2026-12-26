@@ -33,6 +33,13 @@ struct Meter {
     limit: bool,
 }
 
+/// The card's memory in use, and what Windows allows the game of it now: other programs' use comes off, and it
+/// changes as they come and go. To a tenth, the most cut and not rounded: 6.66 GB was shown as 7, and the card
+/// was full at "6.5 of 7" (2026-12-26).
+fn card_memory((used, of): (u64, u64)) -> String {
+    format!("{:.1} / {:.1} GB", gb(used), (gb(of) * 10.0).floor() / 10.0)
+}
+
 /// The four rows.
 fn meters(s: &Snapshot) -> [Meter; 4] {
     let v = &s.vitals;
@@ -69,7 +76,10 @@ fn meters(s: &Snapshot) -> [Meter; 4] {
     cpu.aside = v.cpu_own.map_or_else(String::new, |p| format!("game {p:.0}%"));
     let mut ram = memory("RAM", v.ram, 0.92);
     ram.aside = v.ram_own.map_or_else(String::new, |b| format!("game {:.1}", gb(b)));
-    [gpu, cpu, memory("VRAM", v.vram, 0.98), ram]
+    // (Marked from where the pool is given no more, `crate::pager`: some 290 MB before the end.)
+    let mut vram = memory("VRAM", v.vram, 0.96);
+    vram.says = v.vram.map_or_else(none, card_memory);
+    [gpu, cpu, vram, ram]
 }
 
 /// `times` as heights for the line, a point each few units: the longest of its frames, so that no
@@ -164,5 +174,16 @@ mod tests {
         assert_eq!(line.len(), 80);
         assert_eq!(line.iter().filter(|&&h| h > 0.9).count(), 1);
         assert!(super::heights(&[], 80).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    #[test]
+    fn the_most_card_memory_is_what_windows_allows_never_more() {
+        let says = |used: u64, of: u64| super::card_memory((used << 20, of << 20));
+        assert_eq!(says(6683, 6824), "6.5 / 6.6 GB");
+        assert_eq!(says(6853, 7203), "6.7 / 7.0 GB");
+        assert_eq!(says(6000, 7165), "5.9 / 6.9 GB");
     }
 }

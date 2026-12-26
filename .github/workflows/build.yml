@@ -117,4 +117,11 @@ jobs:
           $(cd release && sha256sum *)
           \`\`\`
           END
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes-file notes.md --title "$title"
+          # A draft of the same version that nobody has published yet is made anew in place; a public release is never touched.
+          case "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" in
+            true)
+              gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft --notes-file notes.md --title "$title" ;;
+            false) echo "::error::$TAG is public already"; exit 1 ;;
+            *) gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --notes-file notes.md --title "$title" ;;
+          esac

@@ -2,6 +2,7 @@
 
 - **The map opens at once** on cards whose memory is full. It could stay a blank page for up to three seconds
 - **Fewer stutters after a while of playing:** on 8 GB cards new textures and objects were turned away with memory still free. The game now uses that memory, and makes room more gently
+- **The F9 panel shows the real video memory limit:** what Windows allows the game right now, to a tenth of a GB. Other open programs take from it
 - **Smoother streaming:** the work for newly loaded textures is spread over several frames
 - **Lighter character animation:** one step that took 184 small jobs on the graphics card a character now takes two, with exactly the same result
 - **Sun shadows cost less:** one very large part of them no longer makes the whole screen take the slow way

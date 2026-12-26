@@ -1,6 +1,6 @@
 **1.2.1 fixes a slowdown in 1.2: with both characters on screen the frame rate dropped a lot.** If you have 1.2, please update. Your saves stay, and the shaders made for 1.2 are used again.
 
-**New in 1.2.1: "More video memory"**, a switch under Play for cards with less than about 11 GB. Windows keeps part of the card back from every game, and this makes that part smaller: about 280 MB more on an 8 GB card. It is off by default and experimental. It changes a Windows setting for all games, needs your permission and a restart, and can be turned off in the same place. Turn it off before you remove Heatwave.
+**New in 1.2.1: "Unlock extra VRAM"**, a switch under Play for cards with less than about 11 GB. Windows never lets a game use all of the card's memory. This lets games use about 280 MB more on an 8 GB card. It is off by default and experimental. It changes a Windows setting for all games, needs your permission and a restart, and can be turned off in the same place. Turn it off before you remove Heatwave.
 
 **New since 1.1**
 

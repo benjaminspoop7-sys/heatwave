@@ -1,4 +1,4 @@
-// "More video memory", under Play: a setting of Windows' own graphics memory manager, for small cards.
+// "Unlock extra VRAM", under Play: a setting of Windows' own graphics memory manager, for small cards.
 //
 // Windows gives a game less of the card than there is. Of the card's memory it takes off
 //   VideoMemoryFragmentationBuffer  10 % of it, 512 MB at most
@@ -142,7 +142,9 @@ sealed partial class Launcher
         button.Visibility = CardMemory > 0 && Reserve.Gain(CardMemory * 1024) >= WorthIt || MemoryOn ? Visibility.Visible : Visibility.Collapsed;
         bool on = MemoryOn;
         button.Tag = on ? "on" : null;
-        Find<TextBlock>("MemorySays").Text = (on ? "On" : "Off") + (MemoryWaits ? ", after a restart of the PC" : on ? "" : ", " + MemoryGain + " more for games");
+        // (The knob says on or off; the words, what that means.)
+        Find<TextBlock>("MemorySays").Text = MemoryWaits ? "Restart your PC to finish"
+            : on ? "Your games can use " + MemoryGain + " more" : "Click to give your games " + MemoryGain + " more";
         button.IsEnabled = !running && !copying;
     }
 
@@ -150,11 +152,11 @@ sealed partial class Launcher
     void AskMemory()
     {
         bool on = MemoryOn;
-        Find<TextBlock>("AskHead").Text = on ? "Turn off more video memory?" : "More video memory";
+        Find<TextBlock>("AskHead").Text = on ? "Turn off extra VRAM?" : "Unlock extra VRAM";
         Find<TextBlock>("AskText").Text = on
-            ? "Windows gets its own setting back, as it was before. Restart the PC afterwards."
-            : "Windows keeps part of your graphics card's memory back from every game. This makes that part smaller: " + MemoryGain
-                + " more on your card. It can mean fewer stutters and objects that show up sooner when the memory is full.";
+            ? "This puts Windows' own setting back. Restart your PC afterwards."
+            : "Windows never lets a game use all of your graphics card's memory. This lets games use " + MemoryGain
+                + " more of it. That can mean fewer stutters, and objects that load sooner.";
         Find<TextBlock>("AskNote").Text = on ? ""
             : "\u2022  Experimental: on some PCs it may cause stutters instead\n\u2022  It is a Windows setting and counts for all games\n\u2022  Windows asks for permission, and the PC has to be restarted\n\u2022  You can turn it off here at any time. Do that before you remove Heatwave";
         Find<TextBlock>("AskNote").Visibility = on ? Visibility.Collapsed : Visibility.Visible;

@@ -754,7 +754,7 @@ sealed partial class Launcher
         play.Tag = missing == null ? null : "off";
         Progress(0, missing == null ? "Green" : "Second");
         if (first) { Say("Ready for the first start", "It compiles the most used shaders first, so it takes longer than later ones. The rest follow while you play: the first minutes can stutter. Compile shaders makes all of them before."); return; }
-        Say(missing ?? "Ready", missing != null || Compiled() ? "" : "Some shaders are still compiled while you play. Compile shaders makes them all first.");
+        Say(missing ?? "Ready", missing != null || Compiled() ? "" : "For fewer stutters, press Compile shaders once before you play.");
     }
 
     /// warm: only compile the shaders, and leave.

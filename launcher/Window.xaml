@@ -234,13 +234,13 @@
                 <TextBlock x:Name="Says" FontSize="17" FontWeight="SemiBold"/>
               </StackPanel>
             </DockPanel>
-            <Button x:Name="Memory" Style="{StaticResource Flip}" Margin="2,18,0,0" AutomationProperties.Name="More video memory">
+            <TextBlock x:Name="More" FontSize="14" Foreground="#C4C4C4" Margin="0,12,0,0" TextTrimming="CharacterEllipsis"/>
+            <Button x:Name="Memory" Style="{StaticResource Flip}" Margin="2,18,0,0" AutomationProperties.Name="Unlock extra VRAM">
               <StackPanel Orientation="Horizontal">
-                <TextBlock Text="More video memory" FontFamily="Bahnschrift, Segoe UI" FontSize="15" Foreground="#FFFFFF"/>
+                <TextBlock Text="Unlock extra VRAM" FontFamily="Bahnschrift, Segoe UI" FontSize="15" Foreground="#FFFFFF"/>
                 <TextBlock x:Name="MemorySays" FontSize="14" Foreground="#C4C4C4" Margin="12,0,0,0" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
-            <TextBlock x:Name="More" FontSize="14" Foreground="#C4C4C4" Margin="0,12,0,0" TextTrimming="CharacterEllipsis"/>
             <Grid Height="3" Margin="0,8,0,0" Background="#1FFFFFFF"><Rectangle x:Name="Part" HorizontalAlignment="Left" Width="0" Fill="{StaticResource Blue}"/></Grid>
           </StackPanel>
         </Grid>

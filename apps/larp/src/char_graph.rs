@@ -1,5 +1,10 @@
 //! The title's character network phase, with its card work made in two dispatches a job
-//! (`larp_gpu::char_graph`; `LARP_CHARGRAPH_FUSE=0`: the title's own).
+//! (`larp_gpu::char_graph`), with `LARP_CHARGRAPH_FUSE=1` alone.
+//!
+//! Off since 1.2.1: with a second main character on the screen one wait of the card's took 22 ms a frame for 2,
+//! from the second its model was bound, in three drives of three (33 ms a frame to 41-58); with this off the same
+//! place held 33 ms with the card 70 to 90% busy (2026-12-26, RX 6650 XT). A job takes about 1 ms by itself
+//! (`what_the_two_dispatches_take`), so what the card waits for is not known.
 //!
 //! From larp-more-better 0.9.0 (GPL-3.0-or-later). The phase's recording job names its function (title+0xD3AC60):
 //! [`claim`] puts [`phase`] in its place, the same calls in the same order, but the one that records the network's
@@ -34,7 +39,7 @@ const HALVES: u32 = 0x7_0007;
 static BASE: OnceLock<usize> = OnceLock::new();
 
 fn on(value: Option<&str>) -> bool {
-    value.map(str::trim).is_none_or(|value| !["0", "off", "false", "no"].iter().any(|off| value.eq_ignore_ascii_case(off)))
+    value.map(str::trim).is_some_and(|value| ["1", "on", "true", "yes"].iter().any(|on| value.eq_ignore_ascii_case(on)))
 }
 
 /// The heads of the functions whose place is taken or that are called with arguments of ours.
@@ -46,7 +51,7 @@ const HEADS: [(usize, &[u8]); 2] = [
 /// Before the title runs.
 pub fn install(blake3_hex: &str, base: usize) {
     if !on(std::env::var("LARP_CHARGRAPH_FUSE").ok().as_deref()) {
-        tracing::info!("character network: the title's own (LARP_CHARGRAPH_FUSE=0)");
+        tracing::info!("character network: the title's own (LARP_CHARGRAPH_FUSE=1: in two dispatches)");
         return;
     }
     // (The addresses are of the build that has a recording job queue of ours.)
@@ -426,9 +431,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_switched_off_values_turn_it_off() {
-        assert!([None, Some("1"), Some("on"), Some("")].into_iter().all(on));
-        assert!(![Some("0"), Some("0 "), Some("OFF"), Some("false"), Some("no")].into_iter().any(on));
+    fn it_is_off_unless_asked_for() {
+        assert!([Some("1"), Some(" on "), Some("TRUE")].into_iter().all(on));
+        assert!(![None, Some(""), Some("0"), Some("off")].into_iter().any(on));
     }
 
     #[test]

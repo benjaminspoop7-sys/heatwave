@@ -174,7 +174,7 @@ pub fn bind(model: Model) {
         let made = std::thread::Builder::new().name("larp-char-graph".into()).spawn(move || {
             let bound = bound(&model);
             match &bound {
-                Ok(n) => tracing::info!(number = n, "character network: made in two dispatches (LARP_CHARGRAPH_FUSE=0: the title's 184)"),
+                Ok(n) => tracing::info!(number = n, "character network: made in two dispatches"),
                 Err(why) => tracing::info!(why, tries, "character network: a model is left to the title"),
             }
             if let Some(k) = known().iter_mut().find(|k| k.key == key) {

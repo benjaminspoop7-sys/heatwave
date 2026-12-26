@@ -864,3 +864,83 @@ fn jobs_run_over_title_memory_on_the_card() {
     let short = Job { model, input: Range { address: base, bytes: 16 }, output: Range { address: base + 0xff_0000, bytes: 1 << 15 } };
     assert_eq!(super::checked(short), None);
 }
+
+/// `cargo test ... what_the_two_dispatches_take -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement; needs a card with nothing else on it"]
+fn what_the_two_dispatches_take() {
+    let card = Card::new();
+    for (seed, sizes) in MODELS.iter().enumerate() {
+        let mut random = Random(seed as u64 * 16);
+        let example = assemble(sizes);
+        let weights = weights_of(&example, &mut random);
+        let inputs: Vec<u16> = (0..INPUTS + 1).map(|_| random.value(1.5)).collect();
+        let constants: Vec<u16> = (0..CONSTANTS).map(|_| to_half(0.25 + random.below(1000) as f32 / 400.0)).collect();
+        let table = table_of(INPUTS as u16, &constants, &feature_passes(&mut random));
+        let network = plan::recognise(&example.program, example.scratch, weights.len() as u64).unwrap();
+        let features = Features::read(&table, HEADER, SMALL as usize).unwrap();
+        let plan = plan::plan(&network, &features, &weights, &weights[OUTPUT_IDS as usize..]).unwrap();
+        for upload in [true, false] {
+            let took = card.time(&plan.bytes, &weights, &bytes_of(&inputs), OUTPUTS, upload);
+            println!("model {seed}, tables in {}: the small half {:.3} ms, the wide one {:.3} ms", if upload { "the PC's memory" } else { "the card's" }, took[0], took[1]);
+        }
+    }
+}
+
+impl Card {
+    /// Each dispatch 20 times on end: milliseconds a dispatch.
+    fn time(&self, plan: &[u8], weights: &[u8], inputs: &[u8], outputs: u32, upload: bool) -> [f64; 2] {
+        const TIMES: u32 = 20;
+        let pipelines = Pipelines::new(&self.device).unwrap();
+        let sent = [plan, weights, inputs].map(|bytes| self.upload(bytes));
+        let sizes = [plan, weights, inputs].map(|b| b.len().next_multiple_of(256));
+        let held = sizes.map(|n| self.buffer(D3D12_HEAP_TYPE_DEFAULT, n));
+        let trunk = self.buffer(D3D12_HEAP_TYPE_DEFAULT, super::TRUNK_STRIDE as usize);
+        let result = self.buffer(D3D12_HEAP_TYPE_DEFAULT, (outputs as usize * 2).next_multiple_of(4));
+        let read = self.buffer(D3D12_HEAP_TYPE_READBACK, 256);
+        unsafe {
+            let queue: ID3D12CommandQueue = self.device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+            let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let list: ID3D12GraphicsCommandList = self.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, &pipelines.trunk).unwrap();
+            let mut heap: Option<ID3D12QueryHeap> = None;
+            self.device.CreateQueryHeap(&D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 3, NodeMask: 0 }, &mut heap).unwrap();
+            let heap = heap.unwrap();
+            let change = |r: &ID3D12Resource, a, b| list.ResourceBarrier(&[crate::host::transition(r, a, b)]);
+            for n in 0..3 {
+                change(&held[n], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+                list.CopyBufferRegion(&held[n], 0, &sent[n], 0, sizes[n] as u64);
+                change(&held[n], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ);
+            }
+            let from = if upload { &sent } else { &held };
+            let uav = D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, ..Default::default() };
+            list.SetComputeRootSignature(&pipelines.root);
+            list.SetComputeRootConstantBufferView(0, from[0].GetGPUVirtualAddress());
+            list.SetComputeRootShaderResourceView(1, from[0].GetGPUVirtualAddress());
+            list.SetComputeRootShaderResourceView(2, from[1].GetGPUVirtualAddress());
+            list.SetComputeRootShaderResourceView(3, from[2].GetGPUVirtualAddress());
+            list.SetComputeRootUnorderedAccessView(4, trunk.GetGPUVirtualAddress());
+            list.SetComputeRootUnorderedAccessView(5, result.GetGPUVirtualAddress());
+            list.ResourceBarrier(&[uav.clone()]);
+            list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 0);
+            for (n, (pipeline, groups)) in [(&pipelines.trunk, 1), (&pipelines.wide, outputs.div_ceil(WIDE_GROUP))].into_iter().enumerate() {
+                list.SetPipelineState(pipeline);
+                for _ in 0..TIMES {
+                    list.Dispatch(groups, 1, 1);
+                    list.ResourceBarrier(&[uav.clone()]);
+                }
+                list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, n as u32 + 1);
+            }
+            list.ResolveQueryData(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 0, 3, &read, 0);
+            list.Close().unwrap();
+            let fence: ID3D12Fence = self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+            queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
+            queue.Signal(&fence, 1).unwrap();
+            while fence.GetCompletedValue() < 1 {
+                std::thread::yield_now();
+            }
+            let ticks: Vec<u64> = read_back(&read, 24).chunks_exact(8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).collect();
+            let ms = |a: u64, b: u64| (b - a) as f64 * 1e3 / queue.GetTimestampFrequency().unwrap() as f64 / f64::from(TIMES);
+            [ms(ticks[0], ticks[1]), ms(ticks[1], ticks[2])]
+        }
+    }
+}

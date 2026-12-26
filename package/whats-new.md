@@ -1,10 +1,11 @@
-**What's new**
+**1.2.1 fixes a slowdown in 1.2: with both characters on screen the frame rate dropped a lot.** If you have 1.2, please update. Your saves stay, and the shaders made for 1.2 are used again.
+
+**New since 1.1**
 
 - **The map opens at once** on cards whose memory is full. It could stay a blank page for up to three seconds
 - **Fewer stutters after a while of playing:** on 8 GB cards new textures and objects were turned away with memory still free. The game now uses that memory, and makes room more gently
 - **The F9 panel shows the real video memory limit:** what Windows allows the game right now, to a tenth of a GB. Other open programs take from it
 - **Smoother streaming:** the work for newly loaded textures is spread over several frames
-- **Lighter character animation:** one step that took 184 small jobs on the graphics card a character now takes two, with exactly the same result
 - **Sun shadows cost less:** one very large part of them no longer makes the whole screen take the slow way
 - **Faster and steadier, above all with the PS5 Pro profile:** many savings on the card and the processor, less waiting between the two, and shorter shader code
 - **Uses less video memory:** smaller shadow maps in memory, tighter packing, and on cards under 10 GB a streaming budget that follows the free memory. This matters most on 8 GB
@@ -22,7 +23,7 @@
 - **Half the download:** the source code is no longer packed inside it
 - **Keyboard and mouse:** quicker response, and X works in the car hijack
 
-**Updating:** run the setup again and pick the same folder. Saves and settings stay. **The first start takes long, up to half an hour or more:** every shader is made once more for this version. Use "Compile shaders" in the launcher and let it finish before you play.
+**Updating:** run the setup again and pick the same folder. Saves and settings stay. **Coming from 1.1 the first start takes long, up to half an hour or more:** every shader is made once more for this version. Use "Compile shaders" in the launcher and let it finish before you play.
 
 **Known:** on 8 GB cards some objects and textures can show up late, above all in the first minute after loading. Far buildings can stay simple when you zoom in. Frame generation can still ghost behind moving cars.
 

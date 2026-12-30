@@ -18,8 +18,13 @@ namespace Heatwave
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
         string UiBackdrop { get { return (own.Get("ui_backdrop") ?? "acrylic").Trim().ToLowerInvariant(); } }
+#if ALPHA
+        string UiSurfaceHex { get { return (own.Get("ui_surface_color") ?? "#0D151E").Trim(); } }
+        string UiAccentHex { get { return (own.Get("ui_accent_color") ?? "#22D3EE").Trim(); } }
+#else
         string UiSurfaceHex { get { return (own.Get("ui_surface_color") ?? "#14171F").Trim(); } }
         string UiAccentHex { get { return (own.Get("ui_accent_color") ?? "#FF7A59").Trim(); } }
+#endif
         string UiBorderStrength { get { return (own.Get("ui_border_strength") ?? "balanced").Trim().ToLowerInvariant(); } }
         string UiRailTint { get { return (own.Get("ui_rail_tint") ?? "balanced").Trim().ToLowerInvariant(); } }
         string UiFontScale { get { return (own.Get("ui_font_scale") ?? "100").Trim(); } }

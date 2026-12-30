@@ -163,11 +163,18 @@ impl Recorder {
                 Vec::new()
             },
             generation: (times, amd),
-            // (Through Streamline our presents are the title's: the generated ones are its own.)
+            // (Through Streamline/NoExcuse proxy our presents are the title's: prefer live proxy FPS when available.)
             screen_fps: if let Some(made) = beyond {
                 made
             } else if times > 1 && streamline {
-                title * f64::from(times)
+                if amd
+                    && let Some((_, ne_out)) = super::perf::noexcuse_live()
+                    && ne_out > 1.0
+                {
+                    ne_out
+                } else {
+                    title * f64::from(times)
+                }
             } else if times > 1 {
                 screen
             } else {

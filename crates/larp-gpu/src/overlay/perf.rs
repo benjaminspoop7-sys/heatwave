@@ -127,8 +127,79 @@ pub fn set_size(size: Size) {
     super::painted::sized(size);
 }
 
+/// Reads NoExcuse-FG's active multiplier and latest output FPS from `fsr\rdna_mlfg.log`
+/// (with fallback to `FrameGenMode` in `fsr\rdna3_mlfg.ini`). Cached for 400 ms.
+pub(super) fn noexcuse_live() -> Option<(u32, f64)> {
+    use std::io::{Read, Seek, SeekFrom};
+    static LAST_READ_MS: AtomicU64 = AtomicU64::new(0);
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static CACHED_MULT: AtomicU32 = AtomicU32::new(0);
+    static CACHED_OUT_BITS: AtomicU64 = AtomicU64::new(0);
+
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1;
+    let last = LAST_READ_MS.load(Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 400 {
+        let m = CACHED_MULT.load(Ordering::Relaxed);
+        return (m >= 2).then(|| (m, f64::from_bits(CACHED_OUT_BITS.load(Ordering::Relaxed))));
+    }
+    LAST_READ_MS.store(now, Ordering::Relaxed);
+
+    let exe = std::env::current_exe().ok()?;
+    let fsr_dir = exe.parent()?.join("fsr");
+    if !fsr_dir.join("fsr402_core.dll").is_file() {
+        CACHED_MULT.store(0, Ordering::Relaxed);
+        return None;
+    }
+
+    let mut mult: u32 = 0;
+    let mut out_fps: f64 = 0.0;
+    if let Ok(mut f) = std::fs::File::open(fsr_dir.join("rdna_mlfg.log")) {
+        let len = f.metadata().ok().map(|m| m.len()).unwrap_or(0);
+        let read_from = len.saturating_sub(8192);
+        if f.seek(SeekFrom::Start(read_from)).is_ok() {
+            let mut buf = String::new();
+            let _ = f.read_to_string(&mut buf);
+            for line in buf.lines().rev() {
+                if let Some(pos) = line.find("MFG LIVE ") {
+                    let rest = &line[pos + "MFG LIVE ".len()..];
+                    if let Some(xpos) = rest.find('x') {
+                        if let Ok(m) = rest[..xpos].trim().parse::<u32>() {
+                            if (2..=8).contains(&m) {
+                                mult = m;
+                                if let Some(opos) = rest.find("Out=") {
+                                    let orest = &rest[opos + 4..];
+                                    let num: String = orest.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+                                    out_fps = num.parse::<f64>().unwrap_or(0.0);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if mult < 2 {
+        if let Ok(ini) = std::fs::read_to_string(fsr_dir.join("rdna3_mlfg.ini")) {
+            for line in ini.lines() {
+                let t = line.trim();
+                if let Some(v) = t.strip_prefix("FrameGenMode=") {
+                    if let Ok(m) = v.trim().parse::<u32>() {
+                        if (2..=8).contains(&m) {
+                            mult = m;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CACHED_MULT.store(mult, Ordering::Relaxed);
+    CACHED_OUT_BITS.store(out_fps.to_bits(), Ordering::Relaxed);
+    (mult >= 2).then_some((mult, out_fps))
+}
+
 /// Frame generation now: frames shown for each of the title's (0: off), its name, whether it is
-/// AMD's (one added to each), and whether Streamline presents the generated frames (our presents
+/// AMD's (one added to each), and whether Streamline/proxy presents the generated frames (our presents
 /// then count only the title's).
 pub(super) fn generation() -> (u32, &'static str, bool, bool) {
     if crate::slfg::live() {
@@ -136,12 +207,19 @@ pub(super) fn generation() -> (u32, &'static str, bool, bool) {
         return if n > 1 { (n, "DLSS", false, true) } else { (0, "", false, true) };
     }
     match crate::dlssfg::running() {
-        Some(g) => (
-            crate::dlssfg::generated_each() + 1,
-            g.name(),
-            matches!(g, crate::dlssfg::Generator::Fsr | crate::dlssfg::Generator::Ditto),
-            false,
-        ),
+        Some(g) => {
+            if matches!(g, crate::dlssfg::Generator::Fsr) {
+                if let Some((ne_mult, _)) = noexcuse_live() {
+                    return (ne_mult, "MLFG", true, true);
+                }
+            }
+            (
+                crate::dlssfg::generated_each() + 1,
+                g.name(),
+                matches!(g, crate::dlssfg::Generator::Fsr | crate::dlssfg::Generator::Ditto),
+                false,
+            )
+        }
         None => (0, "", false, false),
     }
 }

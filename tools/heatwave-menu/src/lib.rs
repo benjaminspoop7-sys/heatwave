@@ -908,6 +908,59 @@ unsafe fn build_heatwave_page(api: *const u8) -> u32 {
             static FG_VALS: &[&str] = &["off", "fsr", "dlss"];
             add_list_row(api, ctx, s_g, "Frame Generation [Restart]", "Generate intermediate frames. Restart required to apply.", &["Off", "FSR FG", "DLSS FG"], FG_VALS, 0, hw_ini.clone(), "frame_generation", true, None);
         }
+
+        // Show NoExcuse-FG backend controls when installed in bin\fsr\ (overlay stays permanently OFF).
+        let fsr_dir = root.join("bin").join("fsr");
+        let ne_ini = fsr_dir.join("rdna3_mlfg.ini");
+        if fsr_dir.join("fsr402_core.dll").exists() {
+            let mut s_ne = 0u32;
+            if sec_add(ctx, t_gfx, b"NOEXCUSE-FG (ML MFG)\0".as_ptr(), &mut s_ne) == VISE_OK {
+                static NE_MODE: &[&str] = &["AUTO", "2", "3", "4", "5", "6"];
+                add_list_row(api, ctx, s_ne, "MFG Mode [Restart]", "Dynamic AUTO (1.0x-6.0x) or fixed multiplier. Restart to apply.", &["Auto", "2x", "3x", "4x", "5x", "6x"], NE_MODE, 0, ne_ini.clone(), "FrameGenMode", true, None);
+
+                let adapt_on = read_ini(&ne_ini, "DfgAdaptive").is_none_or(|v| v != "0");
+                add_bool_row(api, ctx, s_ne, "Adaptive Fractional", "Smooth 1.0x-6.0x ratio instead of integer steps.", adapt_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "DfgAdaptive", on_val: "1", off_val: "0",
+                });
+
+                static NE_VRR: &[&str] = &["1", "2", "0"];
+                add_list_row(api, ctx, s_ne, "VRR Cap", "Auto (Hz x 0.965), Off (uncapped), or Manual Hz.", &["Auto", "Off", "Manual"], NE_VRR, 0, ne_ini.clone(), "AutoVrrCap", true, None);
+
+                static NE_QC: &[&str] = &["Off", "Auto", "Conservative", "Aggressive"];
+                add_list_row(api, ctx, s_ne, "QueueCut Latency", "Adaptive render-queue trim (auto-yields to Anti-Lag 2).", &["Off", "Auto", "Conservative", "Aggressive"], NE_QC, 1, ne_ini.clone(), "QueueCut", true, None);
+
+                let tear_on = read_ini(&ne_ini, "TearFree").is_some_and(|v| v == "1");
+                add_bool_row(api, ctx, s_ne, "Tear-Free Mailbox", "Strip ALLOW_TEARING for non-VRR scanout.", tear_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "TearFree", on_val: "1", off_val: "0",
+                });
+
+                let hudfix_on = read_ini(&ne_ini, "HudFix").is_none_or(|v| v != "0");
+                add_bool_row(api, ctx, s_ne, "HUD-Fix", "Transfer crisp HUD onto 3x-6x generated frames.", hudfix_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "HudFix", on_val: "1", off_val: "0",
+                });
+
+                let depth_on = read_ini(&ne_ini, "DepthAwareMfg").is_some_and(|v| v == "1");
+                add_bool_row(api, ctx, s_ne, "Depth-Aware MFG", "3D Z-buffer depth-cliff & parallax guard.", depth_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "DepthAwareMfg", on_val: "1", off_val: "0",
+                });
+
+                let halo_on = read_ini(&ne_ini, "FgGuardMfg").is_some_and(|v| v == "1");
+                add_bool_row(api, ctx, s_ne, "Halo Guard", "Foreground/head guard on fast camera pans.", halo_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "FgGuardMfg", on_val: "1", off_val: "0",
+                });
+
+                let ag_on = read_ini(&ne_ini, "AntiGhostMfg").is_some_and(|v| v == "1");
+                add_bool_row(api, ctx, s_ne, "Anti-Ghost MFG", "Forward-backward flow & disocclusion snap.", ag_on, true, RowAction::IniBool {
+                    path: ne_ini.clone(), key: "AntiGhostMfg", on_val: "1", off_val: "0",
+                });
+
+                static NE_RDNA2: &[&str] = &["3", "2", "1", "0"];
+                add_list_row(api, ctx, s_ne, "RDNA 2 Profile", "RX 6000 shader precision/speed (ignored on RDNA 3/4).", &["Fast", "Balanced", "Quality", "Native"], NE_RDNA2, 0, ne_ini.clone(), "RDNA2Int8", true, None);
+
+                static NE_SCALE: &[&str] = &["0", "100", "75", "50"];
+                add_list_row(api, ctx, s_ne, "Neural Scale", "Neural pyramid scale override (0 = Auto).", &["Auto", "100%", "75%", "50%"], NE_SCALE, 0, ne_ini.clone(), "NeuralScale", true, None);
+            }
+        }
     }
 
     // ---- Tab 4: OVERLAYS ----
